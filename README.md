@@ -57,6 +57,10 @@ sudo /path/to/woym capture --include my_script.py --include data.txt -- python3 
 
 Both runs execute your code, so use only scripts you trust. WOYM switches back to your normal user before it starts Python. Each run gets a `.woym/run-XXXX/` folder with the evidence and, once files are approved, `context/Dockerfile`. Keep these folders local, since paths and package names can be sensitive.
 
+## GitHub Action
+
+The repository ships a composite action that runs a capture on a GitHub-hosted runner and can open a pull request with the generated Dockerfile and build context. See [docs/github-action.md](docs/github-action.md) for inputs, permissions and limits, and [examples/workflows/woym-capture.yml](examples/workflows/woym-capture.yml) for a workflow.
+
 ## Build from source
 
 You need Debian 13 on x86-64, a C toolchain, Rust stable with Clippy and rustfmt, Rust nightly with `rust-src`, and [bpf-linker](https://github.com/aya-rs/bpf-linker/releases) 0.13.0 on your PATH. For the demo, install `python3`, `figlet` and `sudo`, plus `python3-yaml` for the extra projects.

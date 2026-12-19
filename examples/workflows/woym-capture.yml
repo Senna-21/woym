@@ -1,0 +1,28 @@
+name: WOYM capture
+
+# Run by hand. Traces one run of the script and opens a pull request with the
+# generated build context. Pin the action to a commit once you have reviewed it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: woym
+        uses: Senna-21/woym@main
+        with:
+          script: tools/report.py
+          include: |
+            report.py
+            message.txt
+          packages: figlet
+          open-pr: "true"
+      - run: echo "Pull request ${{ steps.woym.outputs.pr-url }}"
