@@ -2,7 +2,7 @@
 name = "woym-ebpf"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "MIT OR GPL-2.0-only"
 publish = false
 
 [dependencies]

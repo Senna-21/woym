@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR GPL-2.0-only
 #![no_std]
 #![no_main]
 
@@ -10,6 +11,12 @@ use aya_ebpf::{
     maps::{Array, HashMap, RingBuf},
     programs::TracePointContext,
 };
+
+// The kernel reads this section to allow GPL-only helpers. "Dual MIT/GPL" is
+// on its list of GPL-compatible licenses and matches the crate's license.
+#[unsafe(link_section = "license")]
+#[unsafe(no_mangle)]
+static LICENSE: [u8; 13] = *b"Dual MIT/GPL\0";
 
 #[map]
 static TASKS: HashMap<u32, u32> = HashMap::with_max_entries(4096, 0);

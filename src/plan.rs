@@ -122,6 +122,37 @@ pub(crate) fn module_source(path: &Path) -> Option<PathBuf> {
     }
 }
 
+// Python packages outside Debian are not in the Dockerfile. Return the kind of
+// location and the package entry (packages directory plus its first child).
+pub(crate) fn review_item(path: &Path) -> Option<(&'static str, PathBuf)> {
+    use std::path::Component;
+    if !path.is_absolute() || path.starts_with(DIST) {
+        return None;
+    }
+    let parts: Vec<_> = path.components().collect();
+    let at = parts.iter().position(
+        |c| matches!(c, Component::Normal(n) if *n == "site-packages" || *n == "dist-packages"),
+    )?;
+    let entry: PathBuf = parts.get(..at + 2)?.iter().collect();
+    let prefix: Vec<_> = parts[1..at]
+        .iter()
+        .map(|c| c.as_os_str().to_str().unwrap_or(""))
+        .collect();
+    let python = |n: &str| n.starts_with("python3");
+    let kind = match prefix.as_slice() {
+        ["usr", "local", "lib", n] if python(n) => "local",
+        ["root", ".local", "lib", n] if python(n) => "user",
+        ["home", _, ".local", "lib", n] if python(n) => "user",
+        _ => "other",
+    };
+    Some((kind, entry))
+}
+
+#[cfg(test)]
+pub(crate) fn review_location(path: &Path) -> Option<&'static str> {
+    review_item(path).map(|(kind, _)| kind)
+}
+
 // Resolve many files from one import in batches. Keep one piece of evidence
 // per package in the report, including the path actually seen by the tracer.
 fn module_providers(reads: &BTreeMap<String, String>) -> Result<BTreeSet<Provider>> {
@@ -176,6 +207,8 @@ pub(crate) struct Evidence {
     approved: BTreeSet<String>,
     failed_lookups: usize,
     outside_project: usize,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    review: BTreeMap<String, String>,
 }
 
 impl Evidence {
@@ -252,6 +285,7 @@ pub fn finish(
     let mut observed = BTreeSet::new();
     let mut outside_project = 0;
     let mut modules = BTreeMap::new();
+    let mut review = BTreeMap::new();
     for path in seen.reads {
         let full = root.join(path);
         if let Ok(candidate) = full.strip_prefix(&root) {
@@ -266,6 +300,8 @@ pub fn finish(
                 source.to_string_lossy().into_owned(),
                 full.to_string_lossy().into_owned(),
             );
+        } else if let Some((kind, entry)) = review_item(&full) {
+            review.insert(entry.to_string_lossy().into_owned(), kind.to_owned());
         } else {
             outside_project += 1;
         }
@@ -287,6 +323,7 @@ pub fn finish(
         approved: approved.into_iter().collect(),
         failed_lookups: seen.failed,
         outside_project,
+        review,
     };
     for p in &evidence.providers {
         println!(
@@ -317,6 +354,12 @@ pub fn finish(
             file
         );
     }
+    for (path, kind) in &evidence.review {
+        println!(
+            "{:9} {path} (pip package, {kind}; not in the Dockerfile)",
+            "Review"
+        );
+    }
     println!(
         "Coverage  One execution. {} non-project paths and {} failed lookups omitted.",
         outside_project, seen.failed
@@ -340,5 +383,11 @@ pub fn finish(
     use std::io::Write;
     fs::File::create_new(context.join("Dockerfile"))?.write_all(recipe.as_bytes())?;
     println!("Recipe    {}/Dockerfile", context.display());
+    if !evidence.review.is_empty() {
+        println!(
+            "Warning   {} Python package(s) outside Debian are missing from the Dockerfile. Add them before relying on it.",
+            evidence.review.len()
+        );
+    }
     Ok(())
 }

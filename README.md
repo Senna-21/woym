@@ -21,9 +21,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends figlet python3 
 
 **Verified on Debian 13 under WSL 2.** The Python-only container failed on the missing `figlet` command. The image built from WOYM’s Dockerfile ran offline without host mounts and matched the original exit code (0) and all 180 bytes of output. This covers one command and one input.
 
+[![Verify and build](https://github.com/Senna-21/woym/actions/workflows/verify.yml/badge.svg)](https://github.com/Senna-21/woym/actions/workflows/verify.yml)
+
+The [Verify and build](.github/workflows/verify.yml) workflow repeats this check in public. It builds the archive on GitHub from the tagged source, records signed build provenance, and runs the demo against that exact archive in a privileged Debian 13 container on GitHub’s kernel. Its log shows every PASS line.
+
 ## Try the Linux preview
 
-Download the archive and its checksum from the [Linux preview release](https://github.com/Senna-21/woym/releases/tag/v0.1.0-preview.1). It includes the executable with embedded eBPF, a demo and its test runner. Use Debian 13 x86-64 with `python3`, `figlet`, `sudo` and a kernel with eBPF tracing enabled. Review the code and verify the download before running a privileged tracer.
+Download the archive and its checksum from the [Linux preview release](https://github.com/Senna-21/woym/releases/tag/v0.1.0-preview.1). It includes the executable with embedded eBPF, a demo and its test runner. Use Debian 13 x86-64 with `python3`, `figlet`, `sudo` and a kernel with eBPF tracing enabled. Review the code and verify the download before running a privileged tracer. For an archive built by the workflow, `gh attestation verify woym-linux-x86_64.tar.gz -R Senna-21/woym` also shows which run and commit produced it.
 
 ```sh
 sha256sum -c woym-linux-x86_64.tar.gz.sha256
@@ -67,9 +71,9 @@ The test starts both images from the same Debian slim base. The first adds Pytho
 
 - One short, trusted system Python script in a fixed directory. Capture executes real code and provides no sandbox. Use a stable checkout without concurrent writers. The script gets a minimal environment, no interactive input and no extra arguments.
 - Aya follows the launched process and its children. WOYM pairs calls with their results for `execve`, `open` and `openat`. It rejects incomplete records and unsupported directory changes. Observing a file open does not establish that the file is essential.
-- Only plain, relative, explicitly approved project files are copied. Hidden paths and symlinks are refused. WOYM checks executables in system bin directories and module reads under `/usr/lib/python3/dist-packages`. For example, an observed PyYAML cache file can lead to the Debian package `python3-yaml`. Outside data files, environment settings, pip packages, virtual environments and services need manual review.
+- Only plain, relative, explicitly approved project files are copied. Hidden paths and symlinks are refused. WOYM checks executables in system bin directories and module reads under `/usr/lib/python3/dist-packages`. For example, an observed PyYAML cache file can lead to the Debian package `python3-yaml`. Reads from pip, `~/.local` and virtual environment packages are listed as `Review` items with a warning, because they are not added to the Dockerfile. Outside data files, environment settings and services need manual review.
 - One command and one input cover one path through a program. Package versions are recorded but installation is unpinned. Neither full coverage nor reproducible image bytes are guaranteed.
 
 ## License
 
-WOYM is available under the [MIT License](LICENSE).
+WOYM is available under the [MIT License](LICENSE). The eBPF program in `ebpf/`, which the executable embeds and loads into the kernel, is available under either the MIT License or the [GNU GPL version 2](ebpf/LICENSE-GPL-2.0), at your option. It declares `Dual MIT/GPL` to the kernel.

@@ -1,0 +1,110 @@
+name: Verify and build
+
+# Manual only. Builds the Linux preview on GitHub, attests where it came from,
+# then runs the live figlet demo against that exact archive.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional: a NEW tag to publish the verified archive as a prerelease. Leave empty to only build and verify."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  RUST_STABLE: "1.100.1"
+  WOYM_NIGHTLY: nightly-2026-12-19
+  BPF_LINKER_URL: https://github.com/aya-rs/bpf-linker/releases/download/v0.13.0/bpf-linker-x86_64-unknown-linux-musl.tar.zst
+  BPF_LINKER_SHA256: 0e9b2b30f68898177f1cb6f0ecbfa909a82479473a49a0ef66529fd088e3e410
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: debian:13
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl python3 zstd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust and bpf-linker
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_STABLE" -c clippy,rustfmt
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup toolchain install "$WOYM_NIGHTLY" --profile minimal --component rust-src
+          curl -sSfL -o /tmp/bpf-linker.tar.zst "$BPF_LINKER_URL"
+          echo "$BPF_LINKER_SHA256  /tmp/bpf-linker.tar.zst" | sha256sum -c
+          tar --zstd -xf /tmp/bpf-linker.tar.zst -C "$HOME/.cargo/bin" bpf-linker
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Format, lint, unit tests and eBPF license check
+        run: bash scripts/check.sh
+      - name: Package the release archive
+        run: |
+          out=$(bash scripts/package.sh)
+          mkdir dist
+          cp "$out"/woym-linux-x86_64.tar.gz "$out"/woym-linux-x86_64.tar.gz.sha256 dist/
+          cat dist/woym-linux-x86_64.tar.gz.sha256
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/woym-linux-x86_64.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: woym-linux-x86_64
+          path: dist/
+          if-no-files-found: error
+
+  demo:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: woym-linux-x86_64
+          path: dist
+      - name: Verify the checksum
+        working-directory: dist
+        run: sha256sum -c woym-linux-x86_64.tar.gz.sha256
+      - name: Mount tracefs
+        run: mountpoint -q /sys/kernel/tracing || sudo mount -t tracefs nodev /sys/kernel/tracing
+      # eBPF needs a privileged container with the host's tracefs. The image
+      # check builds on the host Docker daemon through its socket.
+      - name: Live demo in Debian 13 (capture, replay, offline image check)
+        run: |
+          docker run --rm --privileged \
+            -v /sys/kernel/tracing:/sys/kernel/tracing \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/work:ro" \
+            debian:13 bash /work/scripts/ci_demo.sh /work/dist/woym-linux-x86_64.tar.gz
+
+  release:
+    needs: [build, demo]
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: woym-linux-x86_64
+          path: dist
+      # Creates a new prerelease. It fails rather than replace an existing tag.
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "$TAG" \
+            --notes "Built, attested and verified by $RUN_URL. Check provenance with: gh attestation verify woym-linux-x86_64.tar.gz -R $GITHUB_REPOSITORY"

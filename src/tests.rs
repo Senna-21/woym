@@ -2,6 +2,62 @@ use crate::plan::{Evidence, checked, relative};
 use std::{fs, os::unix::fs::symlink};
 
 #[test]
+fn review_non_debian_python_package_locations() {
+    use crate::plan::review_location;
+    use std::path::Path;
+    for (path, expected) in [
+        (
+            "/home/name/.local/lib/python3.13/site-packages/x.py",
+            Some("user"),
+        ),
+        (
+            "/usr/local/lib/python3.13/dist-packages/x.py",
+            Some("local"),
+        ),
+        (
+            "/usr/local/lib/python3.13/site-packages/x.py",
+            Some("local"),
+        ),
+        (
+            "/opt/venv/lib/python3.13/site-packages/x/data",
+            Some("other"),
+        ),
+        ("/opt/lib/dist-packages/x.py", Some("other")),
+        ("/usr/lib/python3/dist-packages/x.py", None),
+        ("/home/name/project/x.py", None),
+        ("/opt/site-packages-old/x.py", None),
+        ("/opt/my-dist-packages/x.py", None),
+        ("lib/site-packages/x.py", None),
+        ("/usr/local/lib/python3.13/dist-packages", None),
+        ("/home/name/.local/lib/python3.13/site-packages", None),
+    ] {
+        assert_eq!(review_location(Path::new(path)), expected, "{path}");
+    }
+}
+
+#[test]
+fn review_item_truncates_to_package_entry() {
+    use crate::plan::review_item;
+    use std::path::{Path, PathBuf};
+    assert_eq!(
+        review_item(Path::new(
+            "/usr/local/lib/python3.13/dist-packages/yaml/__init__.py"
+        )),
+        Some((
+            "local",
+            PathBuf::from("/usr/local/lib/python3.13/dist-packages/yaml")
+        ))
+    );
+    assert_eq!(
+        review_item(Path::new("/opt/v/lib/python3.13/site-packages/six.py")),
+        Some((
+            "other",
+            PathBuf::from("/opt/v/lib/python3.13/site-packages/six.py")
+        ))
+    );
+}
+
+#[test]
 fn resolve_debian_cached_python_sources_only_inside_dist_packages() {
     use crate::plan::module_source;
     use std::path::Path;
