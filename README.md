@@ -1,12 +1,10 @@
 # WOYM · Works On Your Machine
 
-**Your Python script works here. What did you forget to install over there?**
-
 A script that runs on your machine can fail on a fresh one because it depends on a program you installed long ago and forgot about. WOYM finds those dependencies. It watches one run of your script, works out which Debian packages it used, and writes a Dockerfile.
 
 The demo is [five lines of Python](examples/report/report.py) that read a message and print a banner. Every import is from the standard library, but the banner is drawn by `figlet`, a separate program. Without it the script fails with `FileNotFoundError: 'figlet'`.
 
-WOYM reports it:
+WOYM's report for that run:
 
 ```text
 Executed  /usr/bin/figlet -> /usr/bin/figlet-figlet
@@ -15,7 +13,7 @@ Approved  message.txt
 Approved  report.py
 ```
 
-The Dockerfile it writes installs it:
+The Dockerfile it writes includes the package:
 
 ```dockerfile
 RUN apt-get update && apt-get install -y --no-install-recommends figlet python3 && rm -rf /var/lib/apt/lists/*
@@ -31,10 +29,10 @@ It passes on Debian 13 under WSL 2 (kernel 6.18) and on GitHub's runners (kernel
 
 ## How it works
 
-1. **Watch.** WOYM loads a small eBPF program into the kernel. The kernel runs it whenever a process starts a program or opens a file. It records only your script and the processes your script starts, and it doesn't pause the script on each call, so the script runs at close to normal speed.
-2. **Ask Debian.** For every program your script ran and every system Python module it imported, WOYM asks `dpkg` which package owns that file. `/usr/bin/figlet` belongs to `figlet`, PyYAML's files belong to `python3-yaml`, and so on.
-3. **Ask you.** WOYM lists the project files your script read. A file is copied into the build only after you approve it with `--include`.
-4. **Write the recipe.** WOYM writes a Dockerfile with those packages and your approved files, plus an `evidence.json` that records each decision.
+1. WOYM loads a small eBPF program into the kernel. The kernel runs it whenever a process starts a program or opens a file. It records only your script and the processes your script starts, and it doesn't pause the script on each call, so the script runs at close to normal speed.
+2. For every program your script ran and every system Python module it imported, WOYM asks `dpkg` which package owns that file. `/usr/bin/figlet` belongs to `figlet`, PyYAML's files belong to `python3-yaml`, and so on.
+3. WOYM lists the project files your script read. A file is copied into the build only after you approve it with `--include`.
+4. WOYM writes a Dockerfile with those packages and your approved files, plus an `evidence.json` that records each decision.
 
 WOYM flags anything it can't attribute to a Debian package. A module installed with pip, in `~/.local` or in a virtualenv produces a `Review` line and a warning that it is missing from the Dockerfile.
 
