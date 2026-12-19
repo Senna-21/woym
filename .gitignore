@@ -7,3 +7,10 @@ __pycache__/
 *.trace
 *.log
 .local/
+
+# Private notes kept in the development checkout only
+CHANGELOG.md
+PLAN.md
+REVIEW.md
+AGENTS.md
+CLAUDE.md
