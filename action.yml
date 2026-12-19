@@ -1,0 +1,91 @@
+name: WOYM capture
+description: Trace one run of a Python script on a GitHub-hosted runner and write a Dockerfile for the Debian packages it used.
+author: Senna-21
+branding:
+  icon: package
+  color: gray-dark
+
+inputs:
+  script:
+    description: Path of the Python script, relative to the repository root.
+    required: true
+  include:
+    description: Files to approve, one per line, relative to the script's folder.
+    required: false
+    default: ""
+  packages:
+    description: Extra apt packages the script needs at capture time, separated by spaces.
+    required: false
+    default: ""
+  version:
+    description: Release tag of WOYM to download.
+    required: false
+    default: v0.1.0-preview.2
+  open-pr:
+    description: Open a pull request that adds the build context. Needs contents write and pull-requests write.
+    required: false
+    default: "false"
+  output-dir:
+    description: Folder the pull request adds, relative to the repository root. It receives the whole build context (Dockerfile plus approved files). Defaults to woym-image in the script's folder.
+    required: false
+    default: ""
+  token:
+    description: Token for downloading the release and, with open-pr, for the pull request.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  dockerfile:
+    description: Path of the generated Dockerfile. Empty when no files were approved.
+    value: ${{ steps.finish.outputs.dockerfile }}
+  evidence:
+    description: Path of evidence.json.
+    value: ${{ steps.finish.outputs.evidence }}
+  context:
+    description: Path of the build context folder (Dockerfile plus approved files). Empty when no files were approved.
+    value: ${{ steps.finish.outputs.context }}
+  review:
+    description: Number of items WOYM flagged for review.
+    value: ${{ steps.finish.outputs.review }}
+  pr-url:
+    description: URL of the pull request. Empty when none was opened.
+    value: ${{ steps.finish.outputs.pr-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        IN_SCRIPT: ${{ inputs.script }}
+        IN_INCLUDE: ${{ inputs.include }}
+        IN_PACKAGES: ${{ inputs.packages }}
+        IN_VERSION: ${{ inputs.version }}
+        IN_OPEN_PR: ${{ inputs.open-pr }}
+        IN_OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: bash "${{ github.action_path }}/action/validate.sh"
+
+    - name: Download and verify WOYM
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        IN_VERSION: ${{ inputs.version }}
+      run: bash "${{ github.action_path }}/action/fetch.sh"
+
+    - name: Capture in a privileged container
+      shell: bash
+      env:
+        IN_SCRIPT: ${{ inputs.script }}
+        IN_INCLUDE: ${{ inputs.include }}
+        IN_PACKAGES: ${{ inputs.packages }}
+      run: bash "${{ github.action_path }}/action/run.sh" "${{ github.action_path }}"
+
+    - name: Collect results
+      id: finish
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        IN_SCRIPT: ${{ inputs.script }}
+        IN_OPEN_PR: ${{ inputs.open-pr }}
+        IN_OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: bash "${{ github.action_path }}/action/finish.sh"

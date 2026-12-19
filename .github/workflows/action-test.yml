@@ -1,0 +1,33 @@
+name: Test the action
+
+# Manual only. Runs the action from this checkout on the report example.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  action:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the action
+        id: woym
+        uses: ./
+        with:
+          script: examples/report/report.py
+          include: |
+            report.py
+            message.txt
+          packages: figlet
+      - name: Check the Dockerfile
+        env:
+          DOCKERFILE: ${{ steps.woym.outputs.dockerfile }}
+        run: |
+          test -n "$DOCKERFILE"
+          test -f "$DOCKERFILE"
+          grep -q figlet "$DOCKERFILE"
+          cat "$DOCKERFILE"
