@@ -9,10 +9,10 @@ This list shows what is planned, grouped by how soon it is expected to start. It
 - GitHub Action: captures a CI run and proposes a Dockerfile.
 - `woym diff`: compares two captures and shows what changed.
 - SBOM export: writes the captured packages as CycloneDX or SPDX.
+- Other outputs: `devcontainer.json`, Nix, and apt package lists.
 
 ## Next
 
-- Other outputs: `devcontainer.json`, Nix, and apt package lists.
 - Node and shell scripts.
 - Ubuntu and Alpine.
 
@@ -20,6 +20,15 @@ This list shows what is planned, grouped by how soon it is expected to start. It
 
 - Quick ptrace mode for machines without eBPF.
 - A crates.io release.
+
+## Good first issues
+
+These are small, self-contained tasks for a first contribution:
+
+- Add a `--json` flag to `woym diff` for machine-readable output.
+- Extend the Nix package mapping used by the Nix export.
+- Print the evidence file path at the end of `woym capture`.
+- Check the example commands in the README in CI.
 
 ## Proposing an item
 
