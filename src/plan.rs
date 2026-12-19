@@ -35,11 +35,11 @@ pub fn checked(root: &Path, name: &str) -> Result<PathBuf> {
 }
 
 #[derive(Debug, Serialize, Deserialize, Ord, PartialOrd, Eq, PartialEq)]
-struct Provider {
-    requested: String,
-    resolved: String,
-    package: String,
-    version: String,
+pub(crate) struct Provider {
+    pub(crate) requested: String,
+    pub(crate) resolved: String,
+    pub(crate) package: String,
+    pub(crate) version: String,
 }
 
 fn package_for(path: &str) -> Option<String> {
@@ -196,22 +196,47 @@ fn module_providers(reads: &BTreeMap<String, String>) -> Result<BTreeSet<Provide
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Evidence {
-    schema: u8,
-    backend: String,
-    debian: u8,
-    script: String,
-    providers: BTreeSet<Provider>,
+    pub(crate) schema: u8,
+    pub(crate) backend: String,
+    pub(crate) debian: u8,
+    pub(crate) script: String,
+    pub(crate) providers: BTreeSet<Provider>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    python_modules: BTreeSet<Provider>,
-    observed: BTreeSet<String>,
-    approved: BTreeSet<String>,
+    pub(crate) python_modules: BTreeSet<Provider>,
+    pub(crate) observed: BTreeSet<String>,
+    pub(crate) approved: BTreeSet<String>,
     failed_lookups: usize,
     outside_project: usize,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    review: BTreeMap<String, String>,
+    pub(crate) review: BTreeMap<String, String>,
 }
 
 impl Evidence {
+    pub(crate) fn load(path: &Path) -> Result<Self> {
+        let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+        let evidence: Self =
+            serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
+        ensure!(
+            evidence.schema == 1 && matches!(evidence.debian, 12 | 13),
+            "unsupported evidence"
+        );
+        Ok(evidence)
+    }
+
+    /// Debian packages the evidence proves, as name -> version.
+    pub(crate) fn debian_packages(&self) -> BTreeMap<String, String> {
+        self.providers
+            .iter()
+            .chain(&self.python_modules)
+            .map(|p| (p.package.clone(), p.version.clone()))
+            .collect()
+    }
+
+    /// Executables the traced run started, by requested path.
+    pub(crate) fn executables(&self) -> BTreeSet<String> {
+        self.providers.iter().map(|p| p.requested.clone()).collect()
+    }
+
     pub(crate) fn render(&self) -> Result<String> {
         ensure!(
             self.schema == 1 && matches!(self.debian, 12 | 13),

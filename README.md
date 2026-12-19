@@ -57,6 +57,20 @@ sudo /path/to/woym capture --include my_script.py --include data.txt -- python3 
 
 Both runs execute your code, so use only scripts you trust. WOYM switches back to your normal user before it starts Python. Each run gets a `.woym/run-XXXX/` folder with the evidence and, once files are approved, `context/Dockerfile`. Keep these folders local, since paths and package names can be sensitive.
 
+## Working with evidence.json
+
+These commands read an `evidence.json` from `woym capture` and don't trace anything or need root. They only report what the evidence records.
+
+`woym diff a.json b.json` lists packages (name and version), executables, project files and pip packages that were added or removed between two runs. With `--exit-code` it exits with status 1 when they differ.
+
+`woym sbom evidence.json --format cyclonedx|spdx` prints a CycloneDX 1.5 or SPDX 2.3 JSON document. Debian packages become `pkg:deb/debian/NAME@VERSION` with their installed version. A pip package that capture flagged for review is listed as `pkg:pypi/NAME` with no version, because the evidence only has its import path, so NAME is the import name and may differ from the distribution name. Project files aren't listed.
+
+`woym export evidence.json --format devcontainer|nix|apt` prints one of:
+
+- `devcontainer`: a `devcontainer.json` that builds from the `Dockerfile` placed next to it. With `--base` it uses `debian:N-slim` and runs `apt-get install` in `postCreateCommand` instead.
+- `nix`: a `shell.nix` with the packages WOYM could map to nixpkgs. Debian packages without a mapping are left as comments. Check the mapping before relying on it.
+- `apt`: the sorted Debian package names, one per line, including `python3`.
+
 ## Build from source
 
 You need Debian 13 on x86-64, a C toolchain, Rust stable with Clippy and rustfmt, Rust nightly with `rust-src`, and [bpf-linker](https://github.com/aya-rs/bpf-linker/releases) 0.13.0 on your PATH. For the demo, install `python3`, `figlet` and `sudo`, plus `python3-yaml` for the extra projects.
