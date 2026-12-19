@@ -1,0 +1,39 @@
+name: Feature request
+description: Propose a change or a new feature
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Roadmap proposals use this form too. Check [ROADMAP.md](https://github.com/Senna-21/woym/blob/main/ROADMAP.md) first, so you know whether the idea is already planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What do you need to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: What should WOYM do? Keep it to one feature per request.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other ways to solve the problem, including doing it by hand.
+  - type: dropdown
+    id: roadmap
+    attributes:
+      label: Roadmap
+      description: Is this on the roadmap already?
+      options:
+        - "Not listed"
+        - "Listed under Now"
+        - "Listed under Next"
+        - "Listed under Later"
+    validations:
+      required: true

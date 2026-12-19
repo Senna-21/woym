@@ -1,0 +1,60 @@
+name: Bug report
+description: Report a problem with WOYM
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check that the problem is not already reported. For a security problem, do not use this form. Use the private advisory link on the issue chooser page.
+  - type: input
+    id: version
+    attributes:
+      label: WOYM version or commit
+      description: The version from `Cargo.toml`, or the commit you built.
+      placeholder: "0.1.0 or 6864849"
+    validations:
+      required: true
+  - type: input
+    id: debian
+    attributes:
+      label: Debian version
+      description: Output of `cat /etc/debian_version`
+      placeholder: "13.0"
+    validations:
+      required: true
+  - type: input
+    id: kernel
+    attributes:
+      label: Kernel
+      description: Output of `uname -r`
+      placeholder: "6.18.0"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command run
+      description: The exact command you ran, including the script name and any `--include` options.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: What WOYM printed, and what you expected instead.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: evidence
+    attributes:
+      label: Can you share evidence.json?
+      description: |
+        `evidence.json` can contain absolute paths, file names and Debian package names. Read it and remove anything private before you attach it.
+      options:
+        - "Yes, I checked it and can attach it"
+        - "Only parts of it, pasted below"
+        - "No"
+    validations:
+      required: true
