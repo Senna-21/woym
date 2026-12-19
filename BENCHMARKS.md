@@ -1,52 +1,82 @@
-# Measuring WOYM on Debian under WSL 2
+# Measuring WOYM against strace
 
-These numbers predate the switch from per-call syscall tracepoints to the generic `raw_syscalls` tracepoints, which run for every system call on the machine. Measure again before relying on them.
+WOYM costs about 330 ms per capture no matter how long the script runs. After that, each traced file open adds about 6 µs. strace starts almost instantly but adds 145 µs per open with its seccomp filter and 860 µs without it on this host. So strace finishes first on short scripts, and WOYM finishes first once a script opens more than about 2,000 files.
 
-**Once tracing was active, the 5,000-read loop took 43 ms with WOYM and 35 ms normally.** The complete WOYM command took 770 ms. For short programs the cost of attaching and removing tracing can matter much more than the slowdown inside the program.
+All numbers come from one machine: Debian 13.5 x86-64 under WSL 2, kernel 6.18.58.1, Python 3.13.5, strace 6.13. They were measured on 2026-12-19 with the `raw_syscalls` tracing that WOYM has used since the kernel 7.0 fix. WSL makes ptrace slower than it is on most bare-metal Linux machines, so strace's per-call cost here is likely higher than elsewhere.
 
-## End-to-end wall time
+## Three workloads
 
-Median milliseconds for eight measured runs per cell, rounded to one decimal. All four columns below come from [the same run](benchmarks/parallel.json). Each run starts a fresh process.
-
-| Workload | Python | strace | strace with seccomp filter | WOYM |
-|---|---:|---:|---:|---:|
-| Print a banner through figlet | 21.0 | 89.2 | 35.7 | 793.7 |
-| Open, read and close one small file 5,000 times | 44.5 | 3,057.2 | 501.0 | 769.7 |
-| Import PyYAML and parse one setting | 23.2 | 84.7 | 34.3 | 746.1 |
-
-The filtered strace command finished sooner on every workload. Only WOYM also identifies Debian packages, writes evidence, stages approved files and generates a Dockerfile. Both strace modes discard trace text. This comparison does not measure a complete strace-based dependency resolver.
-
-## Time inside Python
-
-The timer starts immediately before workload imports or the file loop. It stops before writing the timing result. This excludes interpreter startup, most tracer setup, package lookup and teardown. Small differences on short workloads can be noise.
+Each workload is a short Python script. The table gives median wall time in milliseconds over eight runs, from [raw-syscalls-original.json](benchmarks/raw-syscalls-original.json).
 
 | Workload | Python | strace | strace with seccomp filter | WOYM |
 |---|---:|---:|---:|---:|
-| Banner | 10.2 | 48.5 | 18.3 | 10.2 |
-| 5,000 reads | 34.7 | 3,018.3 | 483.4 | 42.9 |
-| YAML | 12.5 | 45.4 | 17.0 | 12.8 |
+| Print a banner through figlet | 25.9 | 116.4 | 44.7 | 381.7 |
+| Open, read and close one small file 5,000 times | 49.7 | 4,009.8 | 587.6 | 380.6 |
+| Import PyYAML and parse one setting | 28.8 | 116.5 | 44.5 | 375.3 |
 
-## What changed
+The filtered strace command wins two of the three. Neither strace mode does what WOYM does after tracing: map files to Debian packages, write evidence and generate a Dockerfile. The strace numbers are the cost of tracing alone.
 
-On [the original build](benchmarks/c0405da.json) a separate diagnostic run of a trivial script spent 1.03 seconds in `close` calls. Timing individual descriptors with `strace -T -y -e trace=close` identified 12 eBPF links, each taking about 72–100 ms to close. WOYM now releases the links concurrently after collecting events and waits for every cleanup thread before generating files.
+Before the kernel 7.0 fix, WOYM took 746–794 ms on these workloads. It now attaches four tracepoints instead of about a dozen, and closing each link was the largest part of the fixed cost (see [Earlier work](#earlier-work)).
 
-| WOYM workload | Serial cleanup, median (range) in ms | Concurrent cleanup, median (range) in ms | Reduction |
-|---|---:|---:|---:|
-| Banner | 1,130 (1,082–1,204) | 794 (723–820) | 30% |
-| 5,000 reads | 1,123 (1,064–1,166) | 770 (749–803) | 31% |
-| YAML with package detection | 1,095 (1,056–1,152) | 746 (707–788) | 32% |
+## Where the crossover is
 
-The original build missed `python3-yaml` eight times out of eight. The YAML comparison uses the [corrected resolver with serial cleanup](benchmarks/yaml-serial.json) to keep the work comparable. All 24 measured WOYM runs with concurrent cleanup produced the expected package and input lists. This checks those lists, not full event coverage or a clean image replay.
+The sweep scales one loop from 100 to 1,000,000 iterations. `opens-N` opens, reads and closes a file N times. `stats-N` calls `os.stat` N times, which WOYM sees but does not record. `compute-N` does arithmetic with almost no system calls. Sizes up to 10,000 use five runs; larger sizes use three. Data is in [raw-syscalls-sweep.json](benchmarks/raw-syscalls-sweep.json).
+
+Median wall time in milliseconds:
+
+| Case | Python | strace | strace with seccomp filter | WOYM |
+|---|---:|---:|---:|---:|
+| opens-100 | 17.5 | 215.6 | 50.1 | 369.8 |
+| opens-1,000 | 32.4 | 1,905.3 | 320.4 | 426.3 |
+| opens-10,000 | 103.0 | 8,761.8 | 1,569.1 | 488.9 |
+| opens-100,000 | 735.5 | 61,231.6 | 9,924.6 | 1,365.4 |
+| opens-1,000,000 | 7,290.3 | not run | 95,736.4 | 10,691.4 |
+| stats-100 | 10.8 | 64.2 | 21.8 | 343.5 |
+| stats-1,000 | 17.1 | 160.5 | 24.6 | 340.2 |
+| stats-10,000 | 31.3 | 1,009.6 | 40.0 | 340.2 |
+| stats-100,000 | 170.8 | 7,106.1 | 182.8 | 513.5 |
+| stats-1,000,000 | 1,526.4 | not run | 1,599.1 | 2,175.5 |
+| compute, about 0.15 s | 147.6 | 192.4 | 177.9 | 471.7 |
+| compute, about 1.4 s | 1,440.3 | 1,459.5 | 1,554.6 | 1,756.2 |
+| compute, about 15 s | 14,884.6 | 15,151.3 | 15,105.2 | 16,209.7 |
+
+The compute cases ran 3, 27 and 270 million iterations. Plain strace was skipped at 1,000,000 because it would have run for about ten minutes per round.
+
+For file opens, WOYM overtakes plain strace between 100 and 1,000 opens and the filtered strace between 1,000 and 10,000. Fitting a fixed cost plus a per-open cost to the opens rows puts the second crossover near 2,000 opens. At 100,000 opens WOYM is about 7 times faster than filtered strace.
+
+For `stat` calls and pure computation, WOYM never catches up. The filtered strace does not stop on `stat` at all, and the compute loop makes almost no calls, so strace has nothing to slow down. WOYM still pays its fixed cost on every run.
+
+## The cost of watching every system call
+
+The `raw_syscalls` tracepoints run on every system call on the machine. WOYM's eBPF program checks the syscall number and returns early for calls it does not track. The `stats` cases measure that check. The time inside the Python loop was the same with and without WOYM up to 10,000 calls. At 1,000,000 calls it rose from 1,515.7 ms to 1,856.0 ms, about 0.34 µs per untracked call.
+
+Tracked calls cost more because each one is copied to WOYM. At 1,000,000 opens the loop took 10,390.8 ms under WOYM against 7,278.8 ms without it, 43% longer.
+
+The 15-second compute case ran 6.8% slower under WOYM. That loop makes almost no system calls, so the tracepoints should not explain it. It was measured five times and not investigated further. Treat it as unexplained.
+
+## Not measured yet
+
+The full benchmark plan also compares ReproZip, repo2docker, pipreqs and hand-written Dockerfiles on image success, missed dependencies and image size. None of that is done. The numbers here cover tracing overhead only.
+
+## Earlier work
+
+On the first build a trivial capture spent 1.03 seconds in `close` calls. Timing each descriptor with `strace -T -y -e trace=close` showed 12 eBPF links taking 72–100 ms each to close. WOYM then started releasing links concurrently, which cut capture time by about 30%. Those runs are in [c0405da.json](benchmarks/c0405da.json), [parallel.json](benchmarks/parallel.json) and [yaml-serial.json](benchmarks/yaml-serial.json).
 
 ## Reproduce
 
-Test host was Debian 13.5 x86-64, WSL 2 kernel 6.18.58.1, Python 3.13.5 and strace 6.13. Use the Rust prerequisites from [the README](README.md) and install Debian packages `figlet`, `strace` and `python3-yaml`. Inspect the trusted scripts and binary before invoking sudo.
+Use the Rust prerequisites from [the README](README.md) and install the Debian packages `figlet`, `strace` and `python3-yaml`. Inspect the scripts and the binary before running them with sudo.
 
 ```sh
 bash scripts/build.sh --release
-sudo python3 -I scripts/benchmark.py target/release/woym --label local > local.json
+sudo python3 -I scripts/benchmark.py target/release/woym --label local > original.json
+sudo python3 -I scripts/benchmark.py target/release/woym --label small --rounds 5 \
+  --sweep opens stats --sizes 100 1000 10000 > small.json
+sudo python3 -I scripts/benchmark.py target/release/woym --label large --rounds 3 \
+  --sweep opens stats --sizes 100000 > large.json
+sudo python3 -I scripts/benchmark.py target/release/woym --label million --rounds 3 \
+  --sweep opens stats --sizes 1000000 --modes plain strace-filter woym > million.json
+sudo python3 -I scripts/benchmark.py target/release/woym --label compute --rounds 5 \
+  --sweep compute --sizes 3000000 27000000 270000000 > compute.json
 ```
 
-The [harness](scripts/benchmark.py) runs a warm-up per mode, then rotates the order for eight rounds. It uses a fresh Linux temporary directory for each invocation. Python runs under the same regular user with the same minimal environment in all modes. Each workload checks its result. Both strace commands follow children and select process, directory and open calls. The filtered variant additionally uses `--seccomp-bpf`. Measurements exclude compilation, sudo startup and fixture creation.
-
-Raw JSON includes elapsed command time, workload time and cumulative child CPU time in milliseconds. CPU time excludes work billed to unrelated kernel tasks. Results are from a single host with warm caches, measured in separate batches before and after the change. No claim about other kernels or projects follows from this sample.
+The [harness](scripts/benchmark.py) runs one warm-up round per mode, then rotates the order of modes for each measured round. Every invocation gets a fresh temporary directory, and Python runs as the same regular user with the same minimal environment in all modes. Both strace commands follow children and trace process, directory and open calls. The filtered one adds `--seccomp-bpf`. Times exclude compilation, sudo startup and fixture creation. Every WOYM run in these files reported the expected packages.

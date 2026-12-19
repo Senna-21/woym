@@ -34,10 +34,39 @@ with open("config.yaml") as config:
         raise ValueError("bad config")
 """, {"config.yaml": "enabled: true\n"}, ["python3-yaml"]),
 }
+# Size-parameterised families, named <family>-<N>.
+FAMILIES = {
+    "opens": ("""for i in range({n}):
+    with open("row.txt", "rb") as row:
+        if row.read() != b"row":
+            raise ValueError("bad row")
+""", {"row.txt": "row"}),
+    "stats": ("""import os
+with open("row.txt", "rb") as row:  # WOYM requires every included file to be opened
+    row.read()
+for i in range({n}):
+    if os.stat("row.txt").st_size != 3:
+        raise ValueError("bad size")
+""", {"row.txt": "row"}),
+    "compute": ("""total = sum(i * i for i in range({n}))
+if total != ({n} - 1) * {n} * (2 * {n} - 1) // 6:
+    raise ValueError("bad sum")
+""", {}),
+}
+
+
+def spec(case):
+    if case in CASES:
+        return CASES[case]
+    family, _, n = case.partition("-")
+    if family not in FAMILIES or not n.isdigit() or int(n) < 1:
+        raise SystemExit(f"unknown case {case!r}")
+    body, extra = FAMILIES[family]
+    return body.replace("{n}", n), extra, []
 
 
 def once(binary, mode, case, uid, gid):
-    body, extra, expected = CASES[case]
+    body, extra, expected = spec(case)
     with tempfile.TemporaryDirectory(prefix="woym-bench-") as temp:
         root = Path(temp)
         script = ("from time import perf_counter_ns\nstart = perf_counter_ns()\n" + body
@@ -84,9 +113,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
     parser.add_argument("--rounds", type=int, default=8)
-    parser.add_argument("--cases", nargs="+", choices=CASES, default=list(CASES))
+    parser.add_argument("--cases", nargs="+", help="original names or <family>-<N>")
+    parser.add_argument("--sweep", nargs="+", choices=FAMILIES, help="families to run over --sizes")
+    parser.add_argument("--sizes", nargs="+", type=int, default=[])
+    parser.add_argument("--modes", nargs="+", choices=MODES, default=list(MODES))
     parser.add_argument("--label", required=True)
     args = parser.parse_args()
+    cases = list(args.cases or [])
+    cases += [f"{f}-{n}" for f in args.sweep or [] for n in args.sizes]
+    cases = cases or list(CASES)
+    for case in cases:
+        spec(case)
+    modes = tuple(args.modes)
     binary = args.binary.resolve(strict=True)
     uid, gid = int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"])
     if uid <= 0 or gid <= 0 or os.geteuid() or args.rounds < 1:
@@ -94,12 +132,12 @@ def main():
     report = dict(label=args.label, kernel=platform.release(), python=platform.python_version(),
                   debian=Path("/etc/debian_version").read_text().strip(),
                   strace=subprocess.check_output(["strace", "-V"], text=True).splitlines()[0],
-                  rounds=args.rounds, cases={})
-    for case in args.cases:
-        results = report["cases"][case] = {m: [] for m in MODES}
+                  rounds=args.rounds, modes=modes, cases={})
+    for case in cases:
+        results = report["cases"][case] = {m: [] for m in modes}
         # One full warm-up. Rotate start positions to balance ordering effects.
         for i in range(-1, args.rounds):
-            order = MODES[i % len(MODES):] + MODES[:i % len(MODES)]
+            order = modes[i % len(modes):] + modes[:i % len(modes)]
             for mode in order:
                 sample = once(binary, mode, case, uid, gid)
                 if i >= 0:
@@ -110,7 +148,7 @@ def main():
             print(case, mode, "wall/body/cpu ms", *[round(x, 3) for x in medians],
                   "packages", rows[-1].get("packages", "-"), file=sys.stderr)
     print(json.dumps(report, indent=2))
-    if not all(row["matches"] for result in report["cases"].values() for row in result["woym"]):
+    if not all(row["matches"] for result in report["cases"].values() for row in result.get("woym", [])):
         raise SystemExit("At least one recipe is missing or has unexpected packages.")
 
 
