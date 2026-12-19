@@ -4,7 +4,7 @@
 
 A script that runs on your machine can fail on a fresh one because it depends on a program you installed long ago and forgot about. WOYM finds those dependencies. It watches one run of your script, works out which Debian packages it used, and writes a Dockerfile.
 
-The demo is [five lines of Python](examples/report/report.py) that read a message and print a banner. Every import is from the standard library, so the script looks self-contained. It isn't: the banner comes from `figlet`, a separate program. Without it the script fails with `FileNotFoundError: 'figlet'`.
+The demo is [five lines of Python](examples/report/report.py) that read a message and print a banner. Every import is from the standard library, but the banner is drawn by `figlet`, a separate program. Without it the script fails with `FileNotFoundError: 'figlet'`.
 
 WOYM reports it:
 
@@ -27,7 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends figlet python3 
 
 The [Verify and build](.github/workflows/verify.yml) workflow builds WOYM on GitHub, then runs the demo in a Debian 13 container. A plain Python image must fail on the missing `figlet`. The image from WOYM's Dockerfile must run without network access and match the original run byte for byte, exit code included. The workflow then checks four more small projects, a `jq` and `gzip` pipeline whose image must also replay offline, and a script importing a pip package that must be flagged for review. The log shows every PASS line, like in the [first green run](https://github.com/Senna-21/woym/actions/runs/50487074309).
 
-It passes on Debian 13 under WSL 2 (kernel 6.18) and on GitHub's runners (kernel 7.0). That's one command and one input per project, not proof it handles everything.
+It passes on Debian 13 under WSL 2 (kernel 6.18) and on GitHub's runners (kernel 7.0). Each project is checked with one command and one input, so this doesn't cover every case.
 
 ## How it works
 
@@ -36,7 +36,7 @@ It passes on Debian 13 under WSL 2 (kernel 6.18) and on GitHub's runners (kernel
 3. **Ask you.** WOYM lists the project files your script read. A file is copied into the build only after you approve it with `--include`.
 4. **Write the recipe.** WOYM writes a Dockerfile with those packages and your approved files, plus an `evidence.json` that records each decision.
 
-What WOYM can't attribute to a Debian package is flagged, not guessed. A module installed with pip, in `~/.local` or in a virtualenv produces a `Review` line and a warning that it is missing from the Dockerfile.
+WOYM flags anything it can't attribute to a Debian package. A module installed with pip, in `~/.local` or in a virtualenv produces a `Review` line and a warning that it is missing from the Dockerfile.
 
 ## Try it
 
@@ -74,10 +74,10 @@ With Docker installed, add `--docker` to `smoke.py` to run the same image check 
 
 ## Limits
 
-- **Python only.** One short, trusted script in a fixed folder, with no extra arguments or interactive input. Capture runs real code with no sandbox.
-- **One run, one path.** WOYM only sees what that run did. Code paths that input didn't reach are missed, and an opened file isn't necessarily required.
-- **Debian packages only.** pip installs, virtualenvs, data files outside your project, environment variables and services need manual review.
-- **No pinning.** Package versions go in the evidence but aren't pinned in the Dockerfile, so rebuilt images can differ.
+- WOYM handles one short, trusted Python script in a fixed folder, with no extra arguments or interactive input. Capture runs real code with no sandbox.
+- It only sees what one run did. Code paths that input didn't reach are missed, and an opened file isn't necessarily required.
+- It only resolves Debian packages. pip installs, virtualenvs, data files outside your project, environment variables and services need manual review.
+- Package versions go in the evidence but aren't pinned in the Dockerfile, so rebuilt images can differ.
 
 ## License
 
