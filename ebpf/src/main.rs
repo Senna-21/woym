@@ -37,6 +37,11 @@ static EVENTS: RingBuf = RingBuf::with_byte_size(1 << 22, 0);
 #[map]
 static LOST: Array<u32> = Array::with_max_entries(1, 0);
 
+// Diagnostics for a launch that was never matched: how many execs the
+// namespace helper matched, and the last PID it reported.
+#[map]
+static GATE: Array<i64> = Array::with_max_entries(2, 0);
+
 #[map]
 static CHILD_OFFSET: Array<u32> = Array::with_max_entries(1, 0);
 
@@ -136,49 +141,70 @@ fn emit(ctx: TracePointContext, kind: u32) -> u32 {
     0
 }
 
-#[tracepoint]
-pub fn exec_enter(ctx: TracePointContext) -> u32 {
-    // WSL's userspace PID is local to the distro. Translate only the gated
-    // launch, then follow kernel TIDs consistently across fork and exit.
+// Syscall numbers on x86_64.
+const OPEN: i64 = 2;
+const CHDIR: i64 = 80;
+const FCHDIR: i64 = 81;
+const EXECVE: i64 = 59;
+const OPENAT: i64 = 257;
+const EXECVEAT: i64 = 322;
+const OPENAT2: i64 = 437;
+
+// Gate the launch on its first execve. The PID from userspace is local to
+// the tracer's namespace (WSL, containers). Follow kernel TIDs afterwards.
+#[inline(always)]
+fn gate() {
     let mut info = bpf_pidns_info { pid: 0, tgid: 0 };
     let dev = NAMESPACE.get(0).copied().unwrap_or(0);
     let ino = NAMESPACE.get(1).copied().unwrap_or(0);
-    if unsafe {
+    let result = unsafe {
         bpf_get_ns_current_pid_tgid(
             dev,
             ino,
             &mut info,
             core::mem::size_of::<bpf_pidns_info>() as u32,
         )
-    } == 0
-        && START.remove(&info.pid).is_ok()
-    {
+    };
+    if let (0, Some(count), Some(pid)) = (result, GATE.get_ptr_mut(0), GATE.get_ptr_mut(1)) {
+        unsafe {
+            *count += 1;
+            *pid = info.pid as i64;
+        }
+    }
+    if result == 0 && START.remove(&info.pid).is_ok() {
         let tid = bpf_get_current_pid_tgid() as u32;
         if TASKS.insert(&tid, &1, 0).is_err() {
             lost();
         }
     }
-    emit(ctx, 1)
 }
+
+// The generic syscall tracepoints share the argument layout of the per-call
+// events (arguments from offset 16, result at 16), but some kernels drop
+// per-call events whose string arguments they read themselves.
 #[tracepoint]
-pub fn exec_exit(ctx: TracePointContext) -> u32 {
-    emit(ctx, 2)
+pub fn sys_enter(ctx: TracePointContext) -> u32 {
+    let kind = match unsafe { ctx.read_at::<i64>(8) }.unwrap_or(-1) {
+        EXECVE => {
+            gate();
+            1
+        }
+        OPENAT => 3,
+        OPEN => 6,
+        CHDIR | FCHDIR | EXECVEAT | OPENAT2 => 5,
+        _ => return 0,
+    };
+    emit(ctx, kind)
 }
+
 #[tracepoint]
-pub fn legacy_open(ctx: TracePointContext) -> u32 {
-    emit(ctx, 6)
-}
-#[tracepoint]
-pub fn open_enter(ctx: TracePointContext) -> u32 {
-    emit(ctx, 3)
-}
-#[tracepoint]
-pub fn open_exit(ctx: TracePointContext) -> u32 {
-    emit(ctx, 4)
-}
-#[tracepoint]
-pub fn unsupported(ctx: TracePointContext) -> u32 {
-    emit(ctx, 5)
+pub fn sys_exit(ctx: TracePointContext) -> u32 {
+    let kind = match unsafe { ctx.read_at::<i64>(8) }.unwrap_or(-1) {
+        EXECVE => 2,
+        OPENAT | OPEN => 4,
+        _ => return 0,
+    };
+    emit(ctx, kind)
 }
 
 #[cfg(not(test))]

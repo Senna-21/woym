@@ -19,11 +19,11 @@ The generated recipe includes this line.
 RUN apt-get update && apt-get install -y --no-install-recommends figlet python3 && rm -rf /var/lib/apt/lists/*
 ```
 
-**Verified on Debian 13 under WSL 2.** The Python-only container failed on the missing `figlet` command. The image built from WOYM’s Dockerfile ran offline without host mounts and matched the original exit code (0) and all 180 bytes of output. This covers one command and one input.
+**Verified on Debian 13 under WSL 2 (kernel 6.18) and on GitHub’s runners (kernel 7.0).** The Python-only container failed on the missing `figlet` command. The image built from WOYM’s Dockerfile ran offline without host mounts and matched the original exit code (0) and all 180 bytes of output. This covers one command and one input.
 
 [![Verify and build](https://github.com/Senna-21/woym/actions/workflows/verify.yml/badge.svg)](https://github.com/Senna-21/woym/actions/workflows/verify.yml)
 
-The [Verify and build](.github/workflows/verify.yml) workflow repeats this check in public. It builds the archive on GitHub from the tagged source, records signed build provenance, and runs the demo against that exact archive in a privileged Debian 13 container on GitHub’s kernel. Its log shows every PASS line.
+The [Verify and build](.github/workflows/verify.yml) workflow repeats this check in public. It builds the archive on GitHub from the tagged source, records signed build provenance, and runs the demo against that exact archive in a privileged Debian 13 container on GitHub’s kernel. Its log shows every PASS line. The [first passing run](https://github.com/Senna-21/woym/actions/runs/50487074309) covered the four extra projects too. Each preview release built by the workflow links the run that produced it.
 
 ## Try the Linux preview
 

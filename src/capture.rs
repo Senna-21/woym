@@ -46,15 +46,10 @@ fn load() -> Result<(Ebpf, Vec<TracePointLink>)> {
         "only x86_64 Linux is supported"
     );
     for (event, name, offset) in [
-        ("syscalls/sys_enter_execve", "filename", 16),
-        ("syscalls/sys_enter_open", "filename", 16),
-        ("syscalls/sys_enter_open", "flags", 24),
-        ("syscalls/sys_exit_open", "ret", 16),
-        ("syscalls/sys_enter_openat", "dfd", 16),
-        ("syscalls/sys_enter_openat", "filename", 24),
-        ("syscalls/sys_enter_openat", "flags", 32),
-        ("syscalls/sys_exit_execve", "ret", 16),
-        ("syscalls/sys_exit_openat", "ret", 16),
+        ("raw_syscalls/sys_enter", "id", 8),
+        ("raw_syscalls/sys_enter", "args[6]", 16),
+        ("raw_syscalls/sys_exit", "id", 8),
+        ("raw_syscalls/sys_exit", "ret", 16),
     ] {
         ensure!(
             field(event, name)? == offset,
@@ -73,25 +68,8 @@ fn load() -> Result<(Ebpf, Vec<TracePointLink>)> {
     for (program, group, events) in [
         ("fork", "sched", &["sched_process_fork"][..]),
         ("exit_task", "sched", &["sched_process_exit"]),
-        ("exec_enter", "syscalls", &["sys_enter_execve"]),
-        ("exec_exit", "syscalls", &["sys_exit_execve"]),
-        ("open_enter", "syscalls", &["sys_enter_openat"]),
-        ("legacy_open", "syscalls", &["sys_enter_open"]),
-        (
-            "open_exit",
-            "syscalls",
-            &["sys_exit_openat", "sys_exit_open"],
-        ),
-        (
-            "unsupported",
-            "syscalls",
-            &[
-                "sys_enter_chdir",
-                "sys_enter_fchdir",
-                "sys_enter_execveat",
-                "sys_enter_openat2",
-            ],
-        ),
+        ("sys_enter", "raw_syscalls", &["sys_enter"]),
+        ("sys_exit", "raw_syscalls", &["sys_exit"]),
     ] {
         let tp: &mut TracePoint = bpf.program_mut(program).context("tracepoint")?.try_into()?;
         tp.load().with_context(|| format!("loading {program}"))?;
@@ -225,21 +203,45 @@ pub fn run() -> Result<()> {
     let root = env::current_dir()?;
     plan::checked(&root, &script)?;
     // The shell blocks until its ID is in the kernel map. No shell interpolation of user input.
-    let mut child = Command::new("/bin/sh")
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("LANG", "C.UTF-8")
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .args([
-            "-c",
-            r#"read -r go && exec /usr/bin/python3 "$1""#,
-            "woym",
-            &script,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
+    let gated = |command: &str, args: &[&str]| -> Result<std::process::Child> {
+        Ok(Command::new("/bin/sh")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("LANG", "C.UTF-8")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .args(["-c", command, "woym"])
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?)
+    };
+    // Newer kernels can take effect a moment after attach returns. Trace a
+    // throwaway program until its exec and file opens arrive, then discard it.
+    let mut ready = false;
+    for _ in 0..100 {
+        let mut probe = gated("read -r go && exec /bin/true", &[])?;
+        start.insert(probe.id(), 1, 0)?;
+        probe.stdin.take().context("gate")?.write_all(b"go\n")?;
+        probe.wait()?;
+        let _ = start.remove(&probe.id());
+        let mut kinds = 0u32;
+        while let Some(data) = events.next() {
+            if let Some(kind) = data.get(4..8) {
+                kinds |= 1 << u32::from_ne_bytes(kind.try_into()?).min(31);
+            }
+        }
+        if kinds & 0b11110 == 0b11110 {
+            ready = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    ensure!(
+        ready && lost.get(&0, 0)? == 0 && tasks.keys().next().is_none(),
+        "kernel probes did not become ready"
+    );
+    let mut child = gated(r#"read -r go && exec /usr/bin/python3 "$1""#, &[&script])?;
     start.insert(child.id(), 1, 0)?;
     child.stdin.take().context("gate")?.write_all(b"go\n")?;
     let mut decoder = Decoder::default();
@@ -282,7 +284,14 @@ pub fn run() -> Result<()> {
         }
         Ok::<_, std::io::Error>(())
     })?;
+    let gate = Array::<_, i64>::try_from(bpf.map("GATE").context("gate")?)?;
+    let (matched, pid) = (gate.get(&0, 0)?, gate.get(&1, 0)?);
     drop(bpf);
+    ensure!(
+        !start.keys().any(|_| true),
+        "launch {} never matched in this PID namespace ({matched} execs matched the namespace, last PID {pid})",
+        child.id()
+    );
     ensure!(
         decoder
             .seen

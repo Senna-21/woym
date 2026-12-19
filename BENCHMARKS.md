@@ -1,5 +1,7 @@
 # Measuring WOYM on Debian under WSL 2
 
+These numbers predate the switch from per-call syscall tracepoints to the generic `raw_syscalls` tracepoints, which run for every system call on the machine. Measure again before relying on them.
+
 **Once tracing was active, the 5,000-read loop took 43 ms with WOYM and 35 ms normally.** The complete WOYM command took 770 ms. For short programs the cost of attaching and removing tracing can matter much more than the slowdown inside the program.
 
 ## End-to-end wall time
