@@ -1,10 +1,12 @@
 # WOYM · Works On Your Machine
 
-**My Python script works here. What did I forget to install over there?**
+**Your Python script works here. What did you forget to install over there?**
 
-[Five lines of Python](examples/report/report.py) read a message and print a banner. Every import comes with Python. Hide the external program that draws the letters, though, and the script fails with `FileNotFoundError: 'figlet'`.
+A script that runs on your machine can fail on a fresh one because it depends on a program you installed long ago and forgot about. WOYM finds those dependencies. It watches one run of your script, works out which Debian packages it used, and writes a Dockerfile.
 
-WOYM watches one working run with Rust and eBPF, asks Debian who owns each helper and system Python module, and drafts a Dockerfile after you approve the files to copy.
+The demo is [five lines of Python](examples/report/report.py) that read a message and print a banner. Every import is from the standard library, so the script looks self-contained. It isn't: the banner comes from `figlet`, a separate program. Without it the script fails with `FileNotFoundError: 'figlet'`.
+
+WOYM reports it:
 
 ```text
 Executed  /usr/bin/figlet -> /usr/bin/figlet-figlet
@@ -13,67 +15,70 @@ Approved  message.txt
 Approved  report.py
 ```
 
-The generated recipe includes this line.
+The Dockerfile it writes installs it:
 
 ```dockerfile
 RUN apt-get update && apt-get install -y --no-install-recommends figlet python3 && rm -rf /var/lib/apt/lists/*
 ```
 
-**Verified on Debian 13 under WSL 2 (kernel 6.18) and on GitHub’s runners (kernel 7.0).** The Python-only container failed on the missing `figlet` command. The image built from WOYM’s Dockerfile ran offline without host mounts and matched the original exit code (0) and all 180 bytes of output. This covers one command and one input.
+## Verification
 
 [![Verify and build](https://github.com/Senna-21/woym/actions/workflows/verify.yml/badge.svg)](https://github.com/Senna-21/woym/actions/workflows/verify.yml)
 
-The [Verify and build](.github/workflows/verify.yml) workflow repeats this check in public. It builds the archive on GitHub from the tagged source, records signed build provenance, and runs the demo against that exact archive in a privileged Debian 13 container on GitHub’s kernel. Its log shows every PASS line. The [first passing run](https://github.com/Senna-21/woym/actions/runs/50487074309) covered the four extra projects too. Each preview release built by the workflow links the run that produced it.
+The [Verify and build](.github/workflows/verify.yml) workflow builds WOYM on GitHub, then runs the demo in a Debian 13 container. A plain Python image must fail on the missing `figlet`. The image from WOYM's Dockerfile must run without network access and match the original run byte for byte, exit code included. The workflow then checks four more small projects, a `jq` and `gzip` pipeline whose image must also replay offline, and a script importing a pip package that must be flagged for review. The log shows every PASS line, like in the [first green run](https://github.com/Senna-21/woym/actions/runs/50487074309).
 
-## Try the Linux preview
+It passes on Debian 13 under WSL 2 (kernel 6.18) and on GitHub's runners (kernel 7.0). That's one command and one input per project, not proof it handles everything.
 
-Download the archive and its checksum from the [Linux preview release](https://github.com/Senna-21/woym/releases/tag/v0.1.0-preview.1). It includes the executable with embedded eBPF, a demo and its test runner. Use Debian 13 x86-64 with `python3`, `figlet`, `sudo` and a kernel with eBPF tracing enabled. Review the code and verify the download before running a privileged tracer. For an archive built by the workflow, `gh attestation verify woym-linux-x86_64.tar.gz -R Senna-21/woym` also shows which run and commit produced it.
+## How it works
+
+1. **Watch.** WOYM loads a small eBPF program into the kernel. The kernel runs it whenever a process starts a program or opens a file. It records only your script and the processes your script starts, and it doesn't pause the script on each call, so the script runs at close to normal speed.
+2. **Ask Debian.** For every program your script ran and every system Python module it imported, WOYM asks `dpkg` which package owns that file. `/usr/bin/figlet` belongs to `figlet`, PyYAML's files belong to `python3-yaml`, and so on.
+3. **Ask you.** WOYM lists the project files your script read. A file is copied into the build only after you approve it with `--include`.
+4. **Write the recipe.** WOYM writes a Dockerfile with those packages and your approved files, plus an `evidence.json` that records each decision.
+
+What WOYM can't attribute to a Debian package is flagged, not guessed. A module installed with pip, in `~/.local` or in a virtualenv produces a `Review` line and a warning that it is missing from the Dockerfile.
+
+## Try it
+
+Download the archive and its checksum from the [releases](https://github.com/Senna-21/woym/releases). You need Debian 13 on x86-64 with `python3`, `figlet`, `sudo` and a kernel with eBPF tracing. WOYM runs as root to load its tracer, so review the code and verify the download first. Releases built by the workflow come with a signed record of where they came from:
 
 ```sh
+gh attestation verify woym-linux-x86_64.tar.gz -R Senna-21/woym
 sha256sum -c woym-linux-x86_64.tar.gz.sha256
 tar -xzf woym-linux-x86_64.tar.gz
 cd woym-linux-x86_64
-./woym --help
 python3 scripts/smoke.py ./woym
 ```
 
-To try your own trusted script, use the absolute path to the executable from the script's directory. Start with `sudo /path/to/woym capture -- python3 my_script.py`. The command runs your code. Check the list of files and approve each input as shown below.
+For your own script, run WOYM twice from the script's folder. The first run lists the files it read. The second run includes the files you approve:
+
+```sh
+sudo /path/to/woym capture -- python3 my_script.py
+sudo /path/to/woym capture --include my_script.py --include data.txt -- python3 my_script.py
+```
+
+Both runs execute your code, so use only scripts you trust. WOYM switches back to your normal user before it starts Python. Each run gets a `.woym/run-XXXX/` folder with the evidence and, once files are approved, `context/Dockerfile`. Keep these folders local, since paths and package names can be sensitive.
 
 ## Build from source
 
-Use a trusted checkout on Debian 13 x86-64. The kernel must allow privileged eBPF tracepoints, ring buffers and the PID namespace helper. The build needs a C toolchain, Rust stable with Clippy and rustfmt, nightly with Rust sources, and [bpf-linker](https://github.com/aya-rs/bpf-linker/releases) on PATH. Tested with bpf-linker 0.13.0. Install system Python, figlet and sudo for this example.
+You need Debian 13 on x86-64, a C toolchain, Rust stable with Clippy and rustfmt, Rust nightly with `rust-src`, and [bpf-linker](https://github.com/aya-rs/bpf-linker/releases) 0.13.0 on your PATH. For the demo, install `python3`, `figlet` and `sudo`, plus `python3-yaml` for the extra projects.
 
 ```sh
 rustup toolchain install nightly --profile minimal --component rust-src
 bash scripts/check.sh
 python3 scripts/smoke.py target/debug/woym
-# For the extra projects, install Debian's python3-yaml package first.
 python3 scripts/project_tests.py target/debug/woym
 ```
 
-To see the two steps separately, run these commands from the project root after building. Use an ordinary account with sudo. The tracer loads first, drops privileges, then starts Python. Both commands run the script. Review the file list before the second run.
+With Docker installed, add `--docker` to `smoke.py` to run the same image check that GitHub runs.
 
-```sh
-cd examples/report
-sudo ../../target/debug/woym capture -- python3 report.py
-sudo ../../target/debug/woym capture --include report.py --include message.txt -- python3 report.py
-```
+## Limits
 
-Each run gets a fresh `.woym/run-XXXX/` folder. Read `evidence.json` for observed files, approvals, executable paths and package versions. A run with approvals also produces `context/Dockerfile` and the approved files. Keep these local. Paths, package names and approved input files may be sensitive.
-
-## Check the generated image locally
-
-With Docker available to your ordinary account, run `python3 scripts/smoke.py target/debug/woym --docker` from the repository root, or `python3 scripts/smoke.py ./woym --docker` from the unpacked preview. GitHub Actions is optional.
-
-The test starts both images from the same Debian slim base. The first adds Python and the two demo files and must fail because `figlet` is missing. The second uses WOYM’s generated Dockerfile and must match the original exit status and every byte of stdout. Builds need network access. Both containers run offline without mounting host directories. This checks the recipe for one input on the current machine. Testing the tracer on a different kernel is a separate check.
-
-## Scope
-
-- One short, trusted system Python script in a fixed directory. Capture executes real code and provides no sandbox. Use a stable checkout without concurrent writers. The script gets a minimal environment, no interactive input and no extra arguments.
-- Aya follows the launched process and its children. WOYM pairs calls with their results for `execve`, `open` and `openat`. It rejects incomplete records and unsupported directory changes. Observing a file open does not establish that the file is essential.
-- Only plain, relative, explicitly approved project files are copied. Hidden paths and symlinks are refused. WOYM checks executables in system bin directories and module reads under `/usr/lib/python3/dist-packages`. For example, an observed PyYAML cache file can lead to the Debian package `python3-yaml`. Reads from pip, `~/.local` and virtual environment packages are listed as `Review` items with a warning, because they are not added to the Dockerfile. Outside data files, environment settings and services need manual review.
-- One command and one input cover one path through a program. Package versions are recorded but installation is unpinned. Neither full coverage nor reproducible image bytes are guaranteed.
+- **Python only.** One short, trusted script in a fixed folder, with no extra arguments or interactive input. Capture runs real code with no sandbox.
+- **One run, one path.** WOYM only sees what that run did. Code paths that input didn't reach are missed, and an opened file isn't necessarily required.
+- **Debian packages only.** pip installs, virtualenvs, data files outside your project, environment variables and services need manual review.
+- **No pinning.** Package versions go in the evidence but aren't pinned in the Dockerfile, so rebuilt images can differ.
 
 ## License
 
-WOYM is available under the [MIT License](LICENSE). The eBPF program in `ebpf/`, which the executable embeds and loads into the kernel, is available under either the MIT License or the [GNU GPL version 2](ebpf/LICENSE-GPL-2.0), at your option. It declares `Dual MIT/GPL` to the kernel.
+WOYM is [MIT](LICENSE). The eBPF program in `ebpf/`, which is loaded into the kernel, is available under MIT or [GPL-2.0](ebpf/LICENSE-GPL-2.0), at your option. It declares `Dual MIT/GPL` to the kernel.

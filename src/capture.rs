@@ -106,7 +106,28 @@ fn drop_privileges() -> Result<()> {
 #[derive(Default)]
 struct Decoder {
     pending: BTreeMap<(u32, u32), (PathBuf, i64)>,
+    // Paths behind descriptors this task opened, to resolve openat(dirfd, ...).
+    opened: BTreeMap<(u32, i32), PathBuf>,
     seen: Observations,
+}
+
+// Join without touching the filesystem. Refuse "..", which could leave the
+// directory the descriptor named.
+fn join(base: &std::path::Path, rest: &std::path::Path) -> Result<PathBuf> {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for part in base.join(rest).components() {
+        match part {
+            Component::CurDir => {}
+            Component::Normal(_) | Component::RootDir => out.push(part),
+            _ => bail!("parent directory in a relative open"),
+        }
+    }
+    Ok(if out.as_os_str().is_empty() {
+        ".".into()
+    } else {
+        out
+    })
 }
 
 impl Decoder {
@@ -153,15 +174,20 @@ impl Decoder {
                     self.seen.execs.insert(path);
                 } else {
                     let flags = (meta >> 32) as i32;
+                    let dirfd = meta as i32;
+                    if path.is_relative() && dirfd != libc::AT_FDCWD {
+                        let base = self
+                            .opened
+                            .get(&(tid, dirfd))
+                            .context("relative open through an unknown directory")?;
+                        path = join(base, &path)?;
+                    }
+                    self.opened.insert((tid, value as i32), path.clone());
                     if flags & (libc::O_DIRECTORY | libc::O_PATH) != 0
                         || flags & libc::O_ACCMODE == libc::O_WRONLY
                     {
                         return Ok(());
                     }
-                    ensure!(
-                        path.is_absolute() || meta as i32 == libc::AT_FDCWD,
-                        "relative open through another directory"
-                    );
                     self.seen.reads.insert(path);
                 }
             }
@@ -333,6 +359,30 @@ mod tests {
         assert_eq!(d.seen.execs, [PathBuf::from("/usr/bin/wc")].into());
         assert_eq!(d.seen.reads, [PathBuf::from("data/input")].into());
         assert_eq!(d.seen.failed, 1);
+    }
+
+    #[test]
+    fn relative_opens_resolve_through_known_directories() {
+        let dir = (libc::O_DIRECTORY as i64) << 32 | libc::AT_FDCWD as u32 as i64;
+        let mut d = Decoder::default();
+        for record in [
+            event(1, 3, dir, "."),
+            event(1, 4, 3, ""),
+            event(1, 3, 3, "orders.json"),
+            event(1, 4, 4, ""),
+            event(1, 3, dir, "/etc"),
+            event(1, 4, 5, ""),
+            event(1, 3, 5, "./hostname"),
+            event(1, 4, 6, ""),
+        ] {
+            d.event(&record).unwrap();
+        }
+        let reads = [PathBuf::from("orders.json"), PathBuf::from("/etc/hostname")];
+        assert_eq!(d.seen.reads, reads.into());
+        for (dirfd, path) in [(9, "x"), (3, "../x")] {
+            d.event(&event(1, 3, dirfd, path)).unwrap();
+            assert!(d.event(&event(1, 4, 7, "")).is_err());
+        }
     }
 
     #[test]
