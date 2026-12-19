@@ -1,0 +1,220 @@
+{
+  "label": "yaml-serial",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "python": "3.13.5",
+  "debian": "13.5",
+  "strace": "strace -- version 6.13",
+  "rounds": 8,
+  "cases": {
+    "yaml": {
+      "plain": [
+        {
+          "wall_ms": 25.019,
+          "cpu_ms": 24.148,
+          "body_ms": 13.569
+        },
+        {
+          "wall_ms": 23.162,
+          "cpu_ms": 19.711,
+          "body_ms": 12.467
+        },
+        {
+          "wall_ms": 23.17,
+          "cpu_ms": 22.752,
+          "body_ms": 12.237
+        },
+        {
+          "wall_ms": 24.778,
+          "cpu_ms": 22.505,
+          "body_ms": 12.777
+        },
+        {
+          "wall_ms": 22.634,
+          "cpu_ms": 22.229,
+          "body_ms": 12.249
+        },
+        {
+          "wall_ms": 23.472,
+          "cpu_ms": 20.085,
+          "body_ms": 12.479
+        },
+        {
+          "wall_ms": 29.567,
+          "cpu_ms": 28.12,
+          "body_ms": 15.983
+        },
+        {
+          "wall_ms": 26.083,
+          "cpu_ms": 23.889,
+          "body_ms": 15.1
+        }
+      ],
+      "strace": [
+        {
+          "wall_ms": 99.054,
+          "cpu_ms": 85.021,
+          "body_ms": 55.914
+        },
+        {
+          "wall_ms": 84.842,
+          "cpu_ms": 73.53,
+          "body_ms": 46.239
+        },
+        {
+          "wall_ms": 88.072,
+          "cpu_ms": 74.977,
+          "body_ms": 47.308
+        },
+        {
+          "wall_ms": 87.805,
+          "cpu_ms": 74.682,
+          "body_ms": 46.003
+        },
+        {
+          "wall_ms": 87.166,
+          "cpu_ms": 73.897,
+          "body_ms": 46.703
+        },
+        {
+          "wall_ms": 85.691,
+          "cpu_ms": 73.808,
+          "body_ms": 46.016
+        },
+        {
+          "wall_ms": 99.683,
+          "cpu_ms": 84.903,
+          "body_ms": 52.471
+        },
+        {
+          "wall_ms": 85.45,
+          "cpu_ms": 73.483,
+          "body_ms": 45.884
+        }
+      ],
+      "strace-filter": [
+        {
+          "wall_ms": 36.832,
+          "cpu_ms": 34.237,
+          "body_ms": 18.369
+        },
+        {
+          "wall_ms": 34.046,
+          "cpu_ms": 31.497,
+          "body_ms": 16.409
+        },
+        {
+          "wall_ms": 35.154,
+          "cpu_ms": 32.72,
+          "body_ms": 17.016
+        },
+        {
+          "wall_ms": 34.108,
+          "cpu_ms": 31.949,
+          "body_ms": 16.524
+        },
+        {
+          "wall_ms": 34.18,
+          "cpu_ms": 31.359,
+          "body_ms": 16.643
+        },
+        {
+          "wall_ms": 32.993,
+          "cpu_ms": 30.93,
+          "body_ms": 16.279
+        },
+        {
+          "wall_ms": 35.01,
+          "cpu_ms": 32.345,
+          "body_ms": 16.592
+        },
+        {
+          "wall_ms": 35.935,
+          "cpu_ms": 33.488,
+          "body_ms": 17.682
+        }
+      ],
+      "woym": [
+        {
+          "wall_ms": 1101.008,
+          "cpu_ms": 96.051,
+          "body_ms": 15.37,
+          "packages": [
+            "python3",
+            "python3-yaml"
+          ],
+          "matches": true
+        },
+        {
+          "wall_ms": 1055.979,
+          "cpu_ms": 89.632,
+          "body_ms": 12.817,
+          "packages": [
+            "python3",
+            "python3-yaml"
+          ],
+          "matches": true
+        },
+        {
+          "wall_ms": 1080.297,
+          "cpu_ms": 94.532,
+          "body_ms": 13.354,
+          "packages": [
+            "python3",
+            "python3-yaml"
+          ],
+          "matches": true
+        },
+        {
+          "wall_ms": 1136.066,
+          "cpu_ms": 93.568,
+          "body_ms": 12.927,
+          "packages": [
+            "python3",
+            "python3-yaml"
+          ],
+          "matches": true
+        },
+        {
+          "wall_ms": 1136.861,
+          "cpu_ms": 89.515,
+          "body_ms": 12.423,
+          "packages": [
+            "python3",
+            "python3-yaml"
+          ],
+          "matches": true
+        },
+        {
+          "wall_ms": 1086.738,
+          "cpu_ms": 91.093,
+          "body_ms": 12.915,
+          "packages": [
+            "python3",
+            "python3-yaml"
+          ],
+          "matches": true
+        },
+        {
+          "wall_ms": 1151.524,
+          "cpu_ms": 98.659,
+          "body_ms": 13.125,
+          "packages": [
+            "python3",
+            "python3-yaml"
+          ],
+          "matches": true
+        },
+        {
+          "wall_ms": 1089.301,
+          "cpu_ms": 92.181,
+          "body_ms": 12.701,
+          "packages": [
+            "python3",
+            "python3-yaml"
+          ],
+          "matches": true
+        }
+      ]
+    }
+  }
+}

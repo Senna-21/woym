@@ -1,0 +1,9 @@
+target/
+.woym/
+__pycache__/
+*.pyc
+.env
+.env.*
+*.trace
+*.log
+.local/
